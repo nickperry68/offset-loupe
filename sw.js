@@ -1,6 +1,6 @@
 // Offline shell + Android share sheet. A shared image is parked in an on-device cache
 // just long enough for the page to pick it up, then deleted. Nothing is uploaded.
-const SHELL = 'loupe-shell-1';
+const SHELL = 'loupe-shell-2';
 const FILES = ['./', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e =>
