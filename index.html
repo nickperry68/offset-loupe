@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Offset Loupe</title>
+<meta name="claude:search" content="A colour checker for colour-blind people. Open an image, drag a magnifying loupe that sits above your finger, read the colour name, compare two spots as same, close or different, and add stripes or dots to one chosen colour. Neutral dark grey full-screen tool, similar to an eyedropper or colour picker.">
+<meta name="theme-color" content="#262626">
+<style>
+:root{color-scheme:dark;--bg:#262626;--panel:#161616;--ink:#fff;--soft:#c4c4c4;--line:#4a4a4a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 system-ui,Roboto,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+button,select{font:inherit;color:var(--ink);background:#333;border:0;border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button[aria-pressed=true],button.main{background:#fff;color:#111;font-weight:600}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:#fff}
+input[type=checkbox]{width:22px;height:22px;accent-color:#fff;margin:0}
+#cv{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;outline-offset:-4px}
+header{position:fixed;inset:0 0 auto;height:56px;display:flex;align-items:center;gap:8px;padding:0 10px;pointer-events:none}
+header button{pointer-events:auto}
+header span{flex:1;color:var(--soft);font-size:14px}
+#panel{position:fixed;inset:auto 0 0;margin:auto;max-width:620px;background:var(--panel);border-radius:18px 18px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+#read{touch-action:none;cursor:move}
+#pair{display:grid;grid-template-columns:1fr 1fr}
+.sw{height:38px}.sw.a{border-radius:10px 0 0 10px}.sw.b{border-radius:0 10px 10px 0}
+.sw.empty{background:repeating-linear-gradient(45deg,#333 0 6px,#222 6px 12px)}
+.t{padding:6px 8px 0 2px}.t b{display:block;font-size:18px;line-height:1.2}.t small{color:var(--soft);font-size:13px}
+#verdict{display:flex;align-items:baseline;gap:10px;min-height:38px;padding:6px 2px 0}
+#verdict b{font-size:26px;line-height:1.2;white-space:nowrap}#verdict span{color:var(--soft);font-size:14px}
+.row{display:flex;gap:8px;margin-top:10px;align-items:center}.row>.grow{flex:1}
+label.row{margin-top:0}label.row span{flex:none}
+#pat{border-top:1px solid var(--line);margin-top:10px}
+dialog{border:0;border-radius:18px;background:var(--panel);color:var(--ink);width:min(440px,94vw);padding:18px}
+dialog::backdrop{background:#000a}
+dialog h1{font-size:22px;margin:0 0 8px}
+.f{padding:8px 0}.f>span{display:block;font-size:15px;margin-bottom:4px}.f small{color:var(--soft);display:block;font-size:13px;margin-top:6px}
+select{width:100%}
+#msg{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#fff;color:#111;padding:10px 14px;border-radius:10px;font-size:15px;max-width:90vw}
+</style>
+</head>
+<body>
+<canvas id="cv" tabindex="0" aria-label="Image. Drag to sample a colour; arrow keys move one pixel."></canvas>
+<header>
+  <button id="open">Open image</button><span id="what"></span>
+  <button id="share" hidden>Share</button><button id="setb">Settings</button>
+</header>
+<div id="msg" role="status" hidden></div>
+<section id="panel">
+  <div id="read">
+    <div id="pair"><div class="sw a empty" id="sa"></div><div class="sw b empty" id="sb"></div>
+      <div class="t"><b id="na"></b><small id="ha"></small></div><div class="t"><b id="nb"></b><small id="hb"></small></div></div>
+    <div id="verdict" aria-live="polite"><b id="v"></b><span id="d"></span></div>
+  </div>
+  <div class="row"><button class="main grow" id="go">Pattern this colour</button><button id="pin" aria-pressed="false">Hold first</button><button id="copy">Copy</button></div>
+  <div id="pat" hidden>
+    <div class="row" id="kinds"><button class="grow" data-k="stripes">Stripes</button><button class="grow" data-k="dots">Dots</button><button class="grow" data-k="solid">Solid</button><button id="clear">Clear</button></div>
+    <div class="row" style="margin-top:4px"><label class="row grow"><span>Range</span><input type="range" id="tol" min="3" max="45" value="14"></label><label class="row"><input type="checkbox" id="shades"><span>All shades</span></label></div>
+  </div>
+</section>
+<dialog id="set">
+  <h1>Settings</h1>
+  <div class="f"><span>Which thumb do you use?</span><div class="row" id="hands"><button class="grow" data-h="left">Left</button><button class="grow" data-h="right">Right</button></div></div>
+  <label class="f" style="display:block"><span>Distance from thumb</span><input type="range" id="off" min="80" max="180"></label>
+  <label class="f" style="display:block"><span>Loupe magnification</span><input type="range" id="mag" min="4" max="24"></label>
+  <label class="f" style="display:block"><span>Sample</span><select id="area"><option value="0">Exact pixel: charts, screenshots</option><option value="2">5 × 5 average: photos, fabric</option></select></label>
+  <label class="f" style="display:block"><span>Colour vision type (optional)</span><select id="cvd"><option value="">Skip</option><option value="rg">Protan or protanomaly</option><option value="rg2">Deutan or deuteranomaly</option><option value="by">Tritan or tritanomaly</option></select><small>Only picks the replacement colour used by “Solid”.</small></label>
+  <div class="row"><button class="main grow" id="done">Done</button></div>
+</dialog>
+<input type="file" id="file" accept="image/*" hidden>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d');
+const app=self.Loupe; // present only inside the Android app
+const hosted=/claude/.test(location.hostname)||self!==top;
+const S={hand:'right',off:115,mag:10,area:0,cvd:''};
+try{Object.assign(S,JSON.parse(localStorage.getItem('loupe')||'{}'))}catch{}
+const save=()=>{try{localStorage.setItem('loupe',JSON.stringify(S))}catch{}};
+
+/* ---------- colour science ---------- */
+const lin=Array.from({length:256},(_,i)=>{const c=i/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4});
+function oklch(r,g,b){r=lin[r];g=lin[g];b=lin[b];
+  const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+  const A=1.9779984951*l-2.428592205*m+.4505937099*s,B=.0259040371*l+.7827717662*m-.808675766*s;
+  return[.2104542553*l+.793617785*m-.0040720468*s,Math.hypot(A,B),(Math.atan2(B,A)*180/Math.PI+360)%360]}
+function lab(r,g,b){r=lin[r];g=lin[g];b=lin[b];const f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  const x=f((.4124564*r+.3575761*g+.1804375*b)/.95047),y=f(.2126729*r+.7151522*g+.072175*b),z=f((.0193339*r+.119192*g+.9503041*b)/1.08883);
+  return[116*y-16,500*(x-y),200*(y-z)]}
+function dE(p,q){ // CIEDE2000
+  const R=Math.PI/180,[L1,a1,b1]=p,[L2,a2,b2]=q,Cm=(Math.hypot(a1,b1)+Math.hypot(a2,b2))/2,G=.5*(1-Math.sqrt(Cm**7/(Cm**7+25**7)));
+  const x1=a1*(1+G),x2=a2*(1+G),C1=Math.hypot(x1,b1),C2=Math.hypot(x2,b2),H=(x,y)=>x||y?(Math.atan2(y,x)/R+360)%360:0,h1=H(x1,b1),h2=H(x2,b2);
+  let dh=h2-h1;if(!C1||!C2)dh=0;else if(dh>180)dh-=360;else if(dh<-180)dh+=360;
+  const dL=L2-L1,dC=C2-C1,dH=2*Math.sqrt(C1*C2)*Math.sin(dh/2*R),L=(L1+L2)/2,C=(C1+C2)/2;
+  let h=h1+h2;if(C1&&C2){if(Math.abs(h1-h2)>180)h+=h<360?360:-360;h/=2}
+  const T=1-.17*Math.cos((h-30)*R)+.24*Math.cos(2*h*R)+.32*Math.cos((3*h+6)*R)-.2*Math.cos((4*h-63)*R);
+  const SL=1+.015*(L-50)**2/Math.sqrt(20+(L-50)**2),SC=1+.045*C,SH=1+.015*C*T;
+  const RT=-2*Math.sqrt(C**7/(C**7+25**7))*Math.sin(60*Math.exp(-(((h-275)/25)**2))*R);
+  return Math.sqrt((dL/SL)**2+(dC/SC)**2+(dH/SH)**2+RT*dC/SC*dH/SH)}
+const NAMES=`Black 000000 141414|Very dark grey 2b2b2b 363636|Dark grey 4d4d4d 606060|Grey 7a7a7a 8c8c8c 9c9c9c|Light grey b4b4b4 c8c8c8 d9d9d9|Very light grey e8e8e8|White ffffff f7f7f7
+|Red ff0000 e01b1b d62728 cc1010 e53935|Dark red 8b0000 a01515 b01c1c 700808|Very dark red 400808|Light red ff6b6b f4605c e86a6a|Orange-red ff4500 f0501e
+|Orange ff8c00 ff7f0e f58220 ffa500 ee7a20|Dark orange cc5a00 c8641e|Light orange ffb766 ffc080|Yellow-orange ffb300 f9b233 ffc107
+|Brown 8b4513 8c564b 7a4a2a a0522d 96613d|Dark brown 4a2c17 5a3620 3b2416|Light brown b98a5e c49a6c a87d55|Beige e8d8b8 f0e4cc d8c4a0
+|Yellow ffff00 ffe100 f5d90a fff03a ffd700|Dark yellow c9a800 b8960c d4b21a|Light yellow fff59d fff9c4 fff3a0|Olive green 808000 6b6b1a 8a8a2e 556b2f
+|Yellow-green bcbd22 c0dc2a 9acd32 b5d033 adff2f|Light yellow-green dcf0a0 d4e88a
+|Green 00a000 2ca02c 00c000 43a047 4caf50 2fb344|Bright green 00ff00 39ff14 20e040|Dark green 006400 1b5e20 0a4a1a 2e6b2e|Very dark green 0a2a10|Light green 90ee90 a5d6a7 c8eec8 7edc7e|Greyish green 7d9a7d 8fa88f
+|Blue-green 009688 00a08a 1abc9c 00b894 20a090|Dark blue-green 004d4d 005f56 0a4040 006d6d|Light blue-green 8fe0d0 a8ece0 66d9c4
+|Greenish blue 00ffff 17becf 00bcd4 22d3ee 0097a7|Light greenish blue b2f0f5 a0e8f0
+|Sky blue 87ceeb 64b5f6 4fb3f0 56b4e9|Pale blue cfe4f7 bbdefb dceaf8|Blue 1f77b4 0066ff 1e88e5 2563eb 0000ff 1a56db 4169e1 3b82f6|Dark blue 00008b 0d3b7a 123a80 1a237e|Very dark blue 000050 0a1a3a 14213d|Greyish blue 6f8aa8 7f97b0 5c7690|Dark greyish blue 2f4156 3d5168
+|Blue-purple 5b3fe0 6a5acd 4b0082 7c4dff|Purple 800080 9467bd 8e24aa 7b1fa2 9b30d0 8a2be2|Dark purple 3d0a4f 4a148c 4a1050|Light purple c5a3e0 d1b3e8 b794f4 e0ccf5|Greyish purple 8a7a98
+|Pinkish purple ff00ff d81bd8 c030b0 e040fb|Dark pinkish purple 8b1060 7a0f55|Pink e377c2 ff69b4 f06292 f48fb1 ff80ab|Strong pink ff1493 e91e63 d81b60|Light pink ffc0cb f8bbd0 fce4ec ffd6e0|Salmon pink fa8072 f4978e ffa99a|Greyish pink c09a9a b88a90`
+ .split('|').flatMap(s=>{const w=s.trim().split(/ (?=[0-9a-f]{6}(?: |$))/);return w.slice(1).map(h=>[w[0],lab(...rgb(h))])});
+function rgb(h){return[0,2,4].map(i=>parseInt(h.substr(i,2),16))}
+const hex=c=>'#'+c.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+function nameOf(c){const p=lab(...c);let best=1e9,n='';for(const[k,q]of NAMES){const e=dE(p,q);if(e<best){best=e;n=k}}return n}
+function compare(a,b){
+  const p=lab(...a),q=lab(...b),e=dE(p,q),A=oklch(...a),B=oklch(...b),h=Math.abs((A[2]-B[2]+540)%360-180),grey=c=>c[1]<.035;
+  const light=q[0]-p[0],shade=Math.abs(light)<4?(B[1]>A[1]?'second is stronger':'second is weaker'):light>0?'second is lighter':'second is darker';
+  if(e<2.5)return['= Same',e<.5?'Exact match':'No visible difference'];
+  const rel=grey(A)&&grey(B)?'Both neutral (grey, black or white), ':grey(A)!==grey(B)?'Only one has any colour, ':h<14?'Same hue, ':h<35?'Neighbouring hues, ':'Different hues, ';
+  return[e<10?'≈ Close':'≠ Different',rel+shade]}
+
+/* ---------- state ---------- */
+let dark=false,img=null,px=null,pat=null,W=0,H=0,view={s:1,x:0,y:0},fit=1,A=null,B=null,held=false,P=null,busy=false,label='';
+const read=(x,y)=>{const r=+S.area;let t=[0,0,0],n=0;
+  for(let j=y-r;j<=y+r;j++)for(let i=x-r;i<=x+r;i++)if(i>=0&&j>=0&&i<W&&j<H){const k=(j*W+i)*4;t[0]+=lin[px[k]];t[1]+=lin[px[k+1]];t[2]+=lin[px[k+2]];n++}
+  return r?t.map(v=>{v/=n;return Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055))}):[0,1,2].map(i=>px[(y*W+x)*4+i])};
+const at=(x,y)=>{x=Math.max(0,Math.min(W-.001,x));y=Math.max(0,Math.min(H-.001,y));return{x,y,c:read(x|0,y|0)}};
+const box=()=>({x:0,y:56,w:innerWidth,h:Math.max(80,innerHeight-56-$('panel').offsetHeight)});
+function refit(){if(!img)return;const b=box(),f=Math.min((b.w-16)/W,(b.h-12)/H),was=Math.abs(view.s-fit)<1e-6;fit=f;if(was||view.s<f)view.s=f;clampView();draw()}
+function clampView(){const b=box(),w=W*view.s,h=H*view.s,m=60;
+  view.x=w<=b.w?b.x+(b.w-w)/2:Math.min(m,Math.max(b.w-w-m,view.x));
+  view.y=h<=b.h?b.y+(b.h-h)/2:Math.min(b.y+m,Math.max(b.y+b.h-h-m,view.y))}
+
+async function load(blob,text){
+  let bm;try{bm=blob instanceof HTMLCanvasElement?blob:await createImageBitmap(blob)}catch{return say('That image could not be opened. Try a JPG or PNG.')}
+  const k=Math.min(1,Math.sqrt(12e6/(bm.width*bm.height)));
+  W=Math.max(1,Math.round(bm.width*k));H=Math.max(1,Math.round(bm.height*k));
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(bm,0,0,W,H);
+  img=c;px=x.getImageData(0,0,W,H).data;let sum=0,cnt=0;for(let i=0;i<px.length;i+=4004,cnt++)sum+=px[i]*.3+px[i+1]*.59+px[i+2]*.11;dark=sum/cnt<110;label=text||'';held=false;A=null;clearPat();
+  fit=view.s=0;view.s=fit;refit();B={...at(W/2,H/2),auto:true};ui()}
+
+/* ---------- pattern ---------- */
+function makePat(){
+  if(!P)return;const[L,C,h]=oklch(...P.c),t=+$('tol').value,all=$('shades').checked,isGrey=C<.035;
+  const lut=new Uint8Array(1<<18);
+  for(let i=0;i<lut.length;i++){const q=n=>Math.min(255,(n<<2)+2),o=oklch(q(i>>12),q(i>>6&63),q(i&63)),dl=Math.abs(o[0]-L);
+    if(isGrey){lut[i]=o[1]<.035&&(all||dl<t*.006)?1:0;continue}
+    const dh=Math.abs((o[2]-h+540)%360-180);
+    if(o[1]<.03||dh>t)continue;
+    lut[i]=all||(dl<.08+t*.006&&Math.abs(o[1]-C)<.05+t*.004)?1:2} // 2 = same hue, other shade: only used to fill soft edges
+  const m=new Uint8Array(W*H);for(let i=0,k=0;i<m.length;i++,k+=4)m[i]=lut[(px[k]>>2)<<12|(px[k+1]>>2)<<6|px[k+2]>>2];
+  if(!all&&!isGrey)for(let pass=0;pass<2;pass++){const add=[];
+    for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++)if(m[i]===2&&((x&&m[i-1]===1)||(x<W-1&&m[i+1]===1)||(y&&m[i-W]===1)||(y<H-1&&m[i+W]===1)))add.push(i);
+    for(const i of add)m[i]=1}
+  const out=new ImageData(W,H),d=new Uint32Array(out.data.buffer),kind=S.kind||'stripes';
+  const abgr=c=>(255<<24|c[2]<<16|c[1]<<8|c[0])>>>0,contrast=(L<.36||(dark&&L<.75))?[255,255,255]:[0,0,0]; // contrast with the colour AND the page, so a stripe never erases a thin line
+  let ink=contrast;
+  if(kind==='solid'&&S.cvd){const me=lab(...P.c),opts=S.cvd==='by'?['d0004f','00b09b']:['0046ff','ffd400'];ink=opts.map(rgb).sort((a,b)=>dE(me,lab(...b))-dE(me,lab(...a)))[0]}
+  const v=abgr(ink),u=Math.max(3,Math.round(5/Math.min(1,fit))),r2=(u*.62)**2;let n=0;
+  for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++)if(m[i]===1){n++;
+    if(kind==='solid'||(kind==='stripes'?((x+y)/u|0)&1:(()=>{const oy=y/(2*u)|0,dx=(x+(oy&1)*u)%(2*u)-u,dy=y%(2*u)-u;return dx*dx+dy*dy<r2})()))d[i]=v}
+  pat=document.createElement('canvas');pat.width=W;pat.height=H;pat.getContext('2d').putImageData(out,0,0);draw()}
+function clearPat(){P=null;pat=null;$('pat').hidden=true;$('share').hidden=true}
+
+/* ---------- drawing ---------- */
+function draw(){if(busy)return;busy=true;requestAnimationFrame(()=>{busy=false;paint()})}
+function ring(x,y,r,fill){for(const[w,c]of[[5,'#000'],[2.5,'#fff']]){g.beginPath();g.arc(x,y,r,0,7);g.lineWidth=w;g.strokeStyle=c;g.stroke()}if(fill){g.font='700 12px system-ui';g.textAlign='center';g.textBaseline='middle'}}
+function paint(){
+  const d=devicePixelRatio||1,w=innerWidth,h=innerHeight;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+  g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);if(!img)return;
+  g.imageSmoothingEnabled=view.s*d<3;g.imageSmoothingQuality='high';
+  g.drawImage(img,view.x,view.y,W*view.s,H*view.s);if(pat)g.drawImage(pat,view.x,view.y,W*view.s,H*view.s);
+  const scr=p=>[view.x+p.x*view.s,view.y+p.y*view.s];
+  if(A)ring(...scr(A),7);
+  if(!B)return;
+  const[sx,sy]=scr(B),R=62,lx=Math.max(R+6,Math.min(w-R-6,sx)),ly=Math.max(R+6,Math.min(h-R-6,sy)),m=S.mag,cx=(B.x|0)+.5,cy=(B.y|0)+.5;
+  g.save();g.shadowColor='#000a';g.shadowBlur=14;g.beginPath();g.arc(lx,ly,R,0,7);g.fillStyle='#262626';g.fill();g.restore();
+  g.save();g.beginPath();g.arc(lx,ly,R,0,7);g.clip();g.imageSmoothingEnabled=false;g.drawImage(img,lx-cx*m,ly-cy*m,W*m,H*m);
+  const z=m*(1+2*S.area);
+  for(const[lw,c]of[[4,'#000'],[2,'#fff']]){g.lineWidth=lw;g.strokeStyle=c;g.strokeRect(lx-z/2-1,ly-z/2-1,z+2,z+2);g.beginPath();for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){g.moveTo(lx+a*(R-14),ly+b*(R-14));g.lineTo(lx+a*R,ly+b*R)}g.stroke()}
+  g.restore();ring(lx,ly,R);
+  if(Math.hypot(lx-sx,ly-sy)>2)ring(sx,sy,5)}
+
+/* ---------- readout ---------- */
+function side(k,p,empty){const e=$('s'+k);e.classList.toggle('empty',!p);e.style.background=p?`rgb(${p.c})`:'';$('n'+k).textContent=p?nameOf(p.c):empty;$('h'+k).textContent=p?`${hex(p.c)}  rgb ${p.c.join(', ')}`:''}
+function ui(){
+  side('a',A,'First spot');side('b',B,'');
+  const[v,d]=A&&B?compare(A.c,B.c):['',B&&B.auto?'Touch the image. The loupe stays above your finger.':'Touch a second spot to compare. Drag here for fine aim.'];
+  $('v').textContent=v;$('d').textContent=d;$('v').hidden=!v;
+  $('pin').setAttribute('aria-pressed',held);$('pin').disabled=!A;$('pin').style.opacity=A?1:.45;$('what').textContent=label;
+  for(const b of document.querySelectorAll('[data-k]'))b.setAttribute('aria-pressed',b.dataset.k===(S.kind||'stripes'));
+  for(const b of document.querySelectorAll('[data-h]'))b.setAttribute('aria-pressed',b.dataset.h===S.hand);draw()}
+let mt;function say(t){const m=$('msg');m.textContent=t;m.hidden=false;clearTimeout(mt);mt=setTimeout(()=>m.hidden=true,2600)}
+
+/* ---------- touch ---------- */
+const pts=new Map();let undo=null,pinch=null;
+function aim(e){ // sample point sits above and to the inside of the thumb; the gap shrinks near far edges so every pixel is reachable
+  const w=innerWidth,h=innerHeight,dx=30,x=e.clientX,y=e.clientY,o=S.off;
+  const sx=S.hand==='right'?x-dx*Math.min(1,Math.max(0,(w-x)/(2*dx))):x+dx*Math.min(1,Math.max(0,x/(2*dx)));
+  const sy=y-o*Math.min(1,Math.max(0,(h-y)/(.5*o)));
+  B=at((sx-view.x)/view.s,(sy-view.y)/view.s);ui()}
+cv.addEventListener('pointerdown',e=>{if(!img||e.button)return;cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);
+  if(pts.size===1){undo={A,B};if(!held&&B&&!B.auto)A=B;aim(e)}
+  else if(pts.size===2){if(undo){A=undo.A;B=undo.B;undo=null}pinch=grip();ui()}});
+const grip=()=>{const[a,b]=[...pts.values()];return{d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1,x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}};
+function zoom(k,x0,y0,x1=x0,y1=y0){const s=Math.max(fit,Math.min(Math.max(16,fit*4),view.s*k)),r=s/view.s;view={s,x:x1-(x0-view.x)*r,y:y1-(y0-view.y)*r};clampView();draw()}
+cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);
+  if(pinch&&pts.size>1){const n=grip();zoom(n.d/pinch.d,pinch.x,pinch.y,n.x,n.y);pinch=n}else if(!pinch)aim(e)});
+const up=e=>{pts.delete(e.pointerId);if(!pts.size){pinch=null;undo=null}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',e=>{if(undo&&!pinch){A=undo.A;B=undo.B;ui()}up(e)});
+cv.addEventListener('wheel',e=>{e.preventDefault();if(img)zoom(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)},{passive:false});
+cv.addEventListener('keydown',e=>{const k={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(k&&B){e.preventDefault();B=at(B.x+k[0],B.y+k[1]);ui()}});
+// The readout doubles as a slow trackpad: one pixel in the loupe per pixel-width of finger travel.
+let pad=null;const rd=$('read');
+rd.addEventListener('pointerdown',e=>{if(!B)return;rd.setPointerCapture(e.pointerId);pad={x:e.clientX,y:e.clientY}});
+rd.addEventListener('pointermove',e=>{if(!pad)return;const q=Math.max(S.mag,8);B=at(B.x+(e.clientX-pad.x)/q,B.y+(e.clientY-pad.y)/q);pad={x:e.clientX,y:e.clientY};ui()});
+for(const t of['pointerup','pointercancel'])rd.addEventListener(t,()=>pad=null);
+
+/* ---------- buttons ---------- */
+$('open').onclick=()=>app?app.pick():$('file').click();
+$('file').onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''};
+$('go').onclick=()=>{if(!B)return;P={c:B.c};$('pat').hidden=false;$('share').hidden=hosted;makePat();refit()};
+$('clear').onclick=()=>{clearPat();refit()};
+$('kinds').onclick=e=>{const k=e.target.dataset.k;if(k){S.kind=k;save();ui();makePat()}};
+let tick;const soon=()=>{cancelAnimationFrame(tick);tick=requestAnimationFrame(makePat)};$('tol').oninput=soon;$('shades').onchange=soon;
+$('pin').onclick=()=>{if(A){held=!held;ui()}};
+$('copy').onclick=async()=>{if(!B)return;const t=`${nameOf(B.c)} ${hex(B.c)}`;try{app?app.copy(t):await navigator.clipboard.writeText(t);say('Copied '+t)}catch{say('Copying is blocked here')}};
+$('share').onclick=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(img,0,0);if(pat)x.drawImage(pat,0,0);
+  if(app)return app.share(c.toDataURL('image/png').split(',')[1]);
+  c.toBlob(async b=>{const f=new File([b],'patterned.png',{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')say('Sharing failed')}}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click()}},'image/png')};
+$('setb').onclick=()=>{for(const k of['off','mag','area','cvd'])$(k).value=S[k];ui();$('set').showModal()};
+$('done').onclick=()=>$('set').close();
+$('hands').onclick=e=>{const h=e.target.dataset.h;if(h){S.hand=h;save();ui()}};
+for(const k of['off','mag','area','cvd'])$(k).oninput=e=>{S[k]=k==='cvd'?e.target.value:+e.target.value;save();if(k==='area'){for(const p of[A,B])if(p)p.c=read(p.x|0,p.y|0)}if(k==='cvd')makePat();ui()};
+addEventListener('paste',e=>{const f=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(f)load(f)});
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)load(f)});
+addEventListener('resize',refit);const ro=new ResizeObserver(refit);ro.observe($('panel'));
+
+/* ---------- sample chart ---------- */
+function sample(){
+  const c=document.createElement('canvas');c.width=1080;c.height=1180;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1080,1180);
+  x.fillStyle='#222';x.font='600 44px system-ui,sans-serif';x.fillText('Visitors by site, thousands',60,90);x.font='30px system-ui,sans-serif';
+  x.strokeStyle='#ddd';x.lineWidth=2;for(let i=0;i<6;i++){const y=240+i*140;x.beginPath();x.moveTo(110,y);x.lineTo(1030,y);x.stroke();x.fillStyle='#555';x.fillText(String(50-i*10),56,y+10)}
+  'Jan Feb Mar Apr May Jun'.split(' ').forEach((m,i)=>x.fillText(m,100+i*172,990));
+  const L=[['North','#d62728',[12,19,24,22,33,41]],['South','#2ca02c',[30,26,29,18,21,27]],['East','#8c564b',[8,14,11,27,25,16]],['West','#ff7f0e',[40,37,42,38,44,34]]];
+  L.forEach(([n,col,v],k)=>{x.strokeStyle=x.fillStyle=col;x.lineWidth=9;x.lineJoin='round';x.beginPath();v.forEach((q,i)=>x.lineTo(125+i*172,940-q*14));x.stroke();
+    x.fillRect(70+k*250,1060,56,56);x.fillStyle='#222';x.fillText(n,140+k*250,1099)});return c}
+
+// The Android app holds one waiting image; collect it here.
+self.loupeTake=async()=>{const d=app&&app.take();if(!d)return false;if(d==='error'){say('That image could not be opened.');return false}
+  const b=atob(d),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);await load(new Blob([u]));return true};
+
+/* ---------- start ---------- */
+(async()=>{
+  if(!app&&!hosted&&'serviceWorker'in navigator){const l=document.createElement('link');l.rel='manifest';l.href='manifest.json';document.head.append(l);navigator.serviceWorker.register('sw.js').catch(()=>{})}
+  if(/[?&]shared/.test(location.search)){history.replaceState(null,'','./');
+    try{const c=await caches.open('loupe-shared'),r=await c.match('image');if(r){await c.delete('image');await load(await r.blob());return}}catch{}
+    say('That image did not arrive. Share it again, or use Open image.')}
+  if(app&&await loupeTake())return;
+  await load(sample(),'Sample chart');A=at(98,1088);B=at(125+172,940-26*14);ui()})();
+if(location.hostname==='localhost')self.__t={get s(){return{A,B,view,W,H}},compare,nameOf,dE,lab};
+}
+</script>
+</body>
+</html>
